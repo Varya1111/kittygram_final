@@ -137,9 +137,47 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
-  send_message:
+  published_images_test:
     runs-on: ubuntu-latest
     needs: build_and_push
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Configure isolated release test
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import secrets
+          text = Path('.env.example').read_text()
+          text = text.replace('replace_with_a_long_random_secret', secrets.token_urlsafe(50))
+          text = text.replace('replace_with_a_database_password', secrets.token_urlsafe(30))
+          Path('.env').write_text(text)
+          PY
+      - run: docker compose -f docker-compose.production.yml config --quiet
+      - run: docker compose -f docker-compose.production.yml pull
+      - run: docker compose -f docker-compose.production.yml up --wait --wait-timeout 240
+      - run: python scripts/smoke_test.py --state "$RUNNER_TEMP/release-state.json"
+      - name: Verify published release persistence
+        run: |
+          docker compose -f docker-compose.production.yml restart backend gateway
+          docker compose -f docker-compose.production.yml up --wait --wait-timeout 120
+          python scripts/smoke_test.py --state "$RUNNER_TEMP/release-state.json" --check-existing
+      - name: Release logs
+        if: always()
+        run: docker compose -f docker-compose.production.yml logs --no-color
+      - name: Clean isolated release volumes
+        if: always()
+        run: docker compose -f docker-compose.production.yml down --volumes
+
+  send_message:
+    runs-on: ubuntu-latest
+    needs: published_images_test
     steps:
       - name: Notify Telegram
         env:
