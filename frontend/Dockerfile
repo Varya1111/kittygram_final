@@ -1,4 +1,4 @@
-FROM node:18
+FROM node:24-alpine AS builder
 WORKDIR /app
 
 COPY package.json package.json
@@ -8,6 +8,7 @@ RUN npm ci
 
 COPY . .
 RUN npm run build
-RUN npm install --global http-server
-
-CMD ["npx", "-y", "http-server", "-p", "8000", "/app/build"]
+FROM alpine:3.23
+WORKDIR /app
+COPY --from=builder /app/build ./build
+CMD ["sh", "-c", "cp -r /app/build/. /static/"]

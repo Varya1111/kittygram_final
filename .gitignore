@@ -150,3 +150,8 @@ media/
 
 # Others
 node_modules
+/frontend/build/
+/backend/collected_static/
+/.ruff_cache/
+
+/smoke-state.json
